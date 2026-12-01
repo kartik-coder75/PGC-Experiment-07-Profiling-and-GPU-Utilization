@@ -1,8 +1,6 @@
-# Experiment 7: Profiling and GPU Utilization
+# Profiling and GPU Utilization
 
-**Course:** Parallel and GPU Computing (PGC), KLE Technological University
 **Platform:** Single-GPU workstation, NVIDIA GeForce RTX 5060 Ti, PyTorch + CUDA
-**Date performed:** 1 December 2026
 
 > Profile a GPU workload to find where time is lost, then improve utilization by overlapping host-to-device data transfer with computation using pinned memory and two CUDA streams.
 
@@ -23,7 +21,6 @@
 11. [Bottlenecks Found and Fixes Applied](#11-bottlenecks-found-and-fixes-applied)
 12. [Conclusion](#12-conclusion)
 13. [Troubleshooting](#13-troubleshooting)
-14. [Viva Questions and Answers](#14-viva-questions-and-answers)
 
 ---
 
@@ -394,28 +391,6 @@ The speedup stayed below the roughly 2.4x ideal because, on this Windows/WDDM se
 | `nvidia-smi` log has few samples | The run was too short; use `--batches 400`. |
 | Checksums differ a lot | A stream/event line was edited; restore `run_optimized()` from the original file. |
 | Profiler prints `profiler_start` / `profiler_stop` lines | Normal Kineto log messages, not errors. |
-
----
-
-## 14. Viva Questions and Answers
-
-**1. Define GPU utilization. Why can `nvidia-smi` show 100 % even when the GPU is not fully efficient?**
-GPU utilization is the fraction of time the GPU is executing work. `nvidia-smi` reports the percentage of time during the sample period in which at least one kernel was running, regardless of how many SMs it used or how efficiently. A single small kernel occupying one SM, or a memory-starved kernel, still counts as "busy", so 100 % does not mean full efficiency.
-
-**2. Why is pinned memory faster than pageable memory for host-to-device transfers?**
-Pageable memory can be moved by the OS, so the driver must first copy it into a hidden pinned staging buffer and then DMA it to the GPU (two copies). Pinned memory is page-locked, so the GPU DMA engine reads it directly in one step, and it allows asynchronous `non_blocking=True` copies. In this run it cut the copy from 12.085 ms to 4.983 ms.
-
-**3. Why does overlapping copy and compute need two streams, and why are two device buffers needed?**
-Operations in one stream execute in order, so a copy and a kernel in the same stream can never run together; separate copy and compute streams allow it. Two device buffers are needed because while kernels read buffer *k*, the copy engine must fill the other buffer *1-k*; with a single buffer, the copy would overwrite data still in use.
-
-**4. Define arithmetic intensity and ridge point. Is a GEMM always compute-bound? What if the matrix is tiny?**
-Arithmetic intensity is FLOPs per byte moved from GPU memory. The ridge point is peak FLOP/s divided by peak bandwidth (about 53 FLOP/byte here). A GEMM is not always compute-bound: AI grows with matrix size, so a tiny GEMM does little work per byte, has low AI (below the ridge point) and is memory-bound or launch-latency-bound.
-
-**5. After the optimization, the speedup was less than the theoretical limit. Give two reasons.**
-(a) No true overlap on this system: the Windows/WDDM driver limited concurrent copy and compute (0.000 ms overlap measured), so per-batch time stayed close to copy + compute. (b) Pipeline fill and drain: the first copy and the last batch's compute cannot be overlapped, and one-time setup (stream creation, buffer allocation) is included in the short profile window. Also, the memory-bound kernels and GEMM time are unchanged by this optimization.
-
-**6. Why must the checksum of the two versions match?**
-The checksum verifies that both versions compute the same result. A faster program that gives different results is wrong, because it would indicate a race condition (for example a buffer overwritten or read too early). Here the checksums match to about 7 significant digits (4165389600 vs 4165389056), the difference coming only from floating-point summation order.
 
 ---
 
